@@ -21,6 +21,7 @@ import type {
 import {
   Elm327Connection,
   type ObdConnectionMode,
+  isNativeAppPlatform,
   isWebBluetoothSupported,
   isWebSerialSupported,
 } from '../lib/obdClient';
@@ -93,6 +94,7 @@ export function ObdPanel({
   const [imgFailed, setImgFailed] = useState(false);
 
   const isHardwareConnected = connectionMode === 'bluetooth' || connectionMode === 'usb';
+  const isNativeApp = isNativeAppPlatform();
   const btSupported = isWebBluetoothSupported();
   const usbSupported = isWebSerialSupported();
 
@@ -419,17 +421,19 @@ export function ObdPanel({
                     className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] bg-amber-500 text-[#0A0D12] text-xs font-semibold hover:bg-amber-400 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Bluetooth className="w-3.5 h-3.5" />
-                    Conectar Bluetooth LE
+                    {isNativeApp ? 'Conectar OBD-II (Bluetooth)' : 'Conectar Bluetooth LE'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleConnectUsb}
-                    disabled={busy}
-                    className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] border border-[#2E394C] text-[#E6EBF2] text-xs font-medium hover:bg-[#171E2A] hover:border-[#415069] transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Usb className="w-3.5 h-3.5" />
-                    Conectar USB (Serial)
-                  </button>
+                  {!isNativeApp && (
+                    <button
+                      type="button"
+                      onClick={handleConnectUsb}
+                      disabled={busy}
+                      className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] border border-[#2E394C] text-[#E6EBF2] text-xs font-medium hover:bg-[#171E2A] hover:border-[#415069] transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Usb className="w-3.5 h-3.5" />
+                      Conectar USB (Serial)
+                    </button>
+                  )}
                 </>
               ) : (
                 <>

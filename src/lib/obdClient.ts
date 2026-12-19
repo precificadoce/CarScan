@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core';
+import { BleClient } from '@capacitor-community/bluetooth-le';
 import type { ObdDtcCode, ObdPidReadings } from '../types/diagnostic';
 import { lookupLocalDtc } from './dtcDictionary';
 
@@ -22,12 +24,20 @@ const BLE_PROFILES = [
 
 export type ObdConnectionMode = 'desconectado' | 'bluetooth' | 'usb' | 'manual';
 
+export function isNativeAppPlatform(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
 export function isWebBluetoothSupported(): boolean {
-  return typeof navigator !== 'undefined' && 'bluetooth' in navigator;
+  return isNativeAppPlatform() || (typeof navigator !== 'undefined' && 'bluetooth' in navigator);
 }
 
 export function isWebSerialSupported(): boolean {
-  return typeof navigator !== 'undefined' && 'serial' in navigator;
+  return !isNativeAppPlatform() && typeof navigator !== 'undefined' && 'serial' in navigator;
 }
 
 function cleanObdResponse(raw: string): string {
@@ -196,9 +206,14 @@ export function parseFuelTypeResponse(
 }
 
 export class Elm327Connection {
-  private mode: 'bluetooth' | 'usb' | null = null;
+  private mode: 'bluetooth' | 'bluetooth-native' | 'usb' | null = null;
   private bleDevice: BluetoothDevice | null = null;
   private bleWriteChar: BluetoothRemoteGATTCharacteristic | null = null;
+  private nativeDeviceId: string | null = null;
+  private nativeServiceUuid: string | null = null;
+  private nativeNotifyUuid: string | null = null;
+  private nativeWriteUuid: string | null = null;
+  private nativeWriteWithoutResponse = false;
   private serialPort: SerialPort | null = null;
   private serialWriter: WritableStreamDefaultWriter<Uint8Array> | null = null;
   private serialReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
@@ -224,10 +239,95 @@ export class Elm327Connection {
     }
   }
 
+  private async connectNativeBluetooth(): Promise<string> {
+    await BleClient.initialize({ androidNeverForLocation: false });
+
+    const device = await BleClient.requestDevice({
+      optionalServices: BLE_PROFILES.map((p) => p.service),
+    });
+
+    await BleClient.connect(device.deviceId);
+
+    const services = await BleClient.getServices(device.deviceId);
+
+    let chosenService = '';
+    let chosenNotify = '';
+    let chosenWrite = '';
+    let useWriteWithoutResponse = false;
+
+    // 1. Try known ELM327 BLE profiles first
+    for (const profile of BLE_PROFILES) {
+      const svc = services.find((s) => s.uuid.toLowerCase() === profile.service.toLowerCase());
+      if (!svc) continue;
+      const notifyChar = svc.characteristics.find(
+        (c) => c.uuid.toLowerCase() === profile.notify.toLowerCase()
+      );
+      const writeChar = svc.characteristics.find(
+        (c) => c.uuid.toLowerCase() === profile.write.toLowerCase()
+      );
+      if (notifyChar && writeChar) {
+        chosenService = svc.uuid;
+        chosenNotify = notifyChar.uuid;
+        chosenWrite = writeChar.uuid;
+        useWriteWithoutResponse = Boolean(
+          writeChar.properties.writeWithoutResponse && !writeChar.properties.write
+        );
+        break;
+      }
+    }
+
+    // 2. Fallback: find any custom UART-like service exposing notify + write
+    if (!chosenService) {
+      for (const svc of services) {
+        const notifyChar = svc.characteristics.find(
+          (c) => c.properties.notify || c.properties.indicate
+        );
+        const writeChar = svc.characteristics.find(
+          (c) => c.properties.write || c.properties.writeWithoutResponse
+        );
+        if (notifyChar && writeChar) {
+          chosenService = svc.uuid;
+          chosenNotify = notifyChar.uuid;
+          chosenWrite = writeChar.uuid;
+          useWriteWithoutResponse = Boolean(
+            writeChar.properties.writeWithoutResponse && !writeChar.properties.write
+          );
+          break;
+        }
+      }
+    }
+
+    if (!chosenService || !chosenNotify || !chosenWrite) {
+      await BleClient.disconnect(device.deviceId).catch(() => {});
+      throw new Error(
+        'Adaptador pareado, mas nenhum canal serial ELM327 BLE compatível foi encontrado. Confirme se o adaptador é Bluetooth LE (4.0/5.0).'
+      );
+    }
+
+    await BleClient.startNotifications(device.deviceId, chosenService, chosenNotify, (value) => {
+      this.handleIncomingChunk(this.decoder.decode(value));
+    });
+
+    this.mode = 'bluetooth-native';
+    this.nativeDeviceId = device.deviceId;
+    this.nativeServiceUuid = chosenService;
+    this.nativeNotifyUuid = chosenNotify;
+    this.nativeWriteUuid = chosenWrite;
+    this.nativeWriteWithoutResponse = useWriteWithoutResponse;
+    this.deviceName = device.name || 'ELM327 Bluetooth';
+
+    await this.initializeAdapter();
+    return this.deviceName;
+  }
+
   async connectBluetooth(): Promise<string> {
+    if (isNativeAppPlatform()) {
+      return this.connectNativeBluetooth();
+    }
+
     const bt = navigator.bluetooth;
     if (!bt) {
-      throw new Error('Web Bluetooth não está disponível neste navegador. Use Chrome ou Edge em desktop/Android, ou conecte via USB/manual.');
+      throw new Error('Web Bluetooth não está disponível neste navegador. Use Chrome ou Edge em desktop/Android, ou instale o APK do CarScan.');
     }
 
     const device = await bt.requestDevice({
@@ -329,7 +429,14 @@ export class Elm327Connection {
       }, timeoutMs);
     });
 
-    if (this.mode === 'bluetooth' && this.bleWriteChar) {
+    if (this.mode === 'bluetooth-native' && this.nativeDeviceId && this.nativeServiceUuid && this.nativeWriteUuid) {
+      const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      if (this.nativeWriteWithoutResponse) {
+        await BleClient.writeWithoutResponse(this.nativeDeviceId, this.nativeServiceUuid, this.nativeWriteUuid, view);
+      } else {
+        await BleClient.write(this.nativeDeviceId, this.nativeServiceUuid, this.nativeWriteUuid, view);
+      }
+    } else if (this.mode === 'bluetooth' && this.bleWriteChar) {
       if (this.bleWriteChar.properties.writeWithoutResponse) {
         await this.bleWriteChar.writeValueWithoutResponse(data);
       } else {
@@ -434,6 +541,22 @@ export class Elm327Connection {
       this.pendingTimer = null;
     }
     this.pendingResolve = null;
+
+    if (this.mode === 'bluetooth-native' && this.nativeDeviceId) {
+      try {
+        if (this.nativeServiceUuid && this.nativeNotifyUuid) {
+          await BleClient.stopNotifications(this.nativeDeviceId, this.nativeServiceUuid, this.nativeNotifyUuid);
+        }
+        await BleClient.disconnect(this.nativeDeviceId);
+      } catch {
+        // Ignore disconnect cleanup errors
+      }
+    }
+    this.nativeDeviceId = null;
+    this.nativeServiceUuid = null;
+    this.nativeNotifyUuid = null;
+    this.nativeWriteUuid = null;
+    this.nativeWriteWithoutResponse = false;
 
     if (this.bleDevice?.gatt?.connected) {
       this.bleDevice.gatt.disconnect();

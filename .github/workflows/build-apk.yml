@@ -35,8 +35,8 @@ jobs:
       - name: Compilar frontend web (dist)
         run: npm run build
 
-      - name: Instalar Capacitor Android
-        run: npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+      - name: Instalar Capacitor Android e Bluetooth LE nativo
+        run: npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor-community/bluetooth-le@7
 
       - name: Gerar capacitor.config.json
         env:
@@ -93,7 +93,7 @@ jobs:
               .filter((p) => !xml.includes(`android:name="${p}"`))
               .map((p) => `    <uses-permission android:name="${p}" />`);
             if (lines.length > 0) {
-              xml = xml.replace("<application", `${lines.join("\n")}\n\n    <application`);
+              xml = xml.replace("<application", `${lines.join("\n")}\n    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />\n\n    <application`);
               fs.writeFileSync(path, xml);
             }
             console.log("Permissões Android atualizadas:", lines.length);
