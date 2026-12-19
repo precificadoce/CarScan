@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="96" fill="#0A0D12"/>
+  <rect x="44" y="44" width="424" height="424" rx="68" fill="#11161F" stroke="#1F2735" stroke-width="8"/>
+  <!-- Acoustic diagnostic pulse waveform inside instrument frame -->
+  <path
+    d="M 104 268 L 166 268 L 194 188 L 228 334 L 266 146 L 302 356 L 336 220 L 358 268 L 408 268"
+    fill="none"
+    stroke="#F59E0B"
+    stroke-width="26"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Calibrated corner ticks -->
+  <path d="M 104 140 L 104 104 L 140 104" fill="none" stroke="#475569" stroke-width="10" stroke-linecap="round"/>
+  <path d="M 372 104 L 408 104 L 408 140" fill="none" stroke="#475569" stroke-width="10" stroke-linecap="round"/>
+  <path d="M 104 372 L 104 408 L 140 408" fill="none" stroke="#475569" stroke-width="10" stroke-linecap="round"/>
+  <path d="M 372 408 L 408 408 L 408 372" fill="none" stroke="#475569" stroke-width="10" stroke-linecap="round"/>
+</svg>

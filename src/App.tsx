@@ -30,6 +30,7 @@ import { VehicleZoneDiagram } from './components/VehicleZoneDiagram';
 import { ObdPanel } from './components/ObdPanel';
 import { DiagnosticReportView } from './components/DiagnosticReportView';
 import { HistoryView } from './components/HistoryView';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 
 const HERO_IMAGE = '/src/assets/images/engine_diagnostic_bay_1797639962448.jpg';
 
@@ -302,6 +303,7 @@ export default function App() {
                     Conectar OBD-II
                     <ChevronRight className="w-3.5 h-3.5 text-[#6C788C]" />
                   </button>
+                  <PWAInstallButton />
                 </div>
               </div>
 
@@ -645,6 +647,8 @@ export default function App() {
           <span>Estimativas de referência em reais (BRL) · Confirme sempre com inspeção física</span>
         </div>
       </footer>
+
+      <OfflineIndicator />
     </div>
   );
 }
