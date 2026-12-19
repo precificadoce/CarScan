@@ -142,13 +142,56 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            mkdir -p "$HOME/.android"
-            echo "$KEYSTORE_B64" | tr -d '\n\r ' | base64 -d > "$HOME/.android/debug.keystore"
-            echo "Assinatura fixa carregada com sucesso em $HOME/.android/debug.keystore"
-          else
-            echo "::warning::Secret ANDROID_DEBUG_KEYSTORE_BASE64 não configurado — usando assinatura temporária (não permite atualizar por cima)."
-          fi
+          node -e '
+            const fs = require("fs");
+            const os = require("os");
+            const path = require("path");
+            const { execFileSync } = require("child_process");
+
+            const raw = (process.env.KEYSTORE_B64 || "").trim();
+            if (!raw) {
+              console.log("::warning::Secret ANDROID_DEBUG_KEYSTORE_BASE64 não configurado — usando assinatura temporária (não permite atualizar por cima).");
+              process.exit(0);
+            }
+
+            // Remove aspas externas, prefixos data:, espaços, quebras de linha e normaliza base64 URL-safe
+            let cleaned = raw
+              .replace(/^["\x27]+|["\x27]+$/g, "")
+              .replace(/^data:[^;]+;base64,/i, "")
+              .replace(/\s+/g, "")
+              .replace(/-/g, "+")
+              .replace(/_/g, "/");
+
+            if (!/^[A-Za-z0-9+/=]+$/.test(cleaned) || cleaned.length < 100) {
+              console.log("::warning::O secret ANDROID_DEBUG_KEYSTORE_BASE64 não contém um arquivo Base64 válido. Continuando com assinatura temporária (desinstale o APK antigo se houver erro de assinatura).");
+              process.exit(0);
+            }
+
+            // Corrige padding "=" ausente
+            const rem = cleaned.length % 4;
+            if (rem > 0) {
+              cleaned += "=".repeat(4 - rem);
+            }
+
+            const buf = Buffer.from(cleaned, "base64");
+            const androidDir = path.join(os.homedir(), ".android");
+            fs.mkdirSync(androidDir, { recursive: true });
+            const keystorePath = path.join(androidDir, "debug.keystore");
+            fs.writeFileSync(keystorePath, buf);
+
+            try {
+              execFileSync("keytool", [
+                "-list",
+                "-keystore", keystorePath,
+                "-storepass", "android",
+                "-alias", "androiddebugkey"
+              ], { stdio: "ignore" });
+              console.log("Assinatura fixa carregada e validada com sucesso em", keystorePath);
+            } catch {
+              fs.unlinkSync(keystorePath);
+              console.log("::warning::O secret ANDROID_DEBUG_KEYSTORE_BASE64 foi decodificado, mas não é um debug.keystore válido (alias androiddebugkey / senha android). Continuando com assinatura temporária.");
+            }
+          '
 
       - name: Sincronizar Capacitor com Android
         run: npx cap sync android
