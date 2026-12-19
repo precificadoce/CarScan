@@ -22,6 +22,7 @@ import {
   evaluateSensorStatus,
   type ObdSensorDefinition,
 } from '../lib/obdSensorCatalog';
+import { SensorGaugeVisual, type FuelTankConfig } from './SensorGauges';
 
 export type WindowLayoutCols = 1 | 2 | 3;
 
@@ -32,6 +33,7 @@ interface CustomSensorWindowProps {
   onLayoutColsChange: (cols: WindowLayoutCols) => void;
   pids: ObdPidReadings;
   onPidInput: (key: keyof ObdPidReadings, rawVal: string) => void;
+  fuelConfig: FuelTankConfig;
   supportedSet: Set<string>;
   hasSupportedInfo: boolean;
   isHardwareConnected: boolean;
@@ -60,6 +62,7 @@ export function CustomSensorWindow({
   onLayoutColsChange,
   pids,
   onPidInput,
+  fuelConfig,
   supportedSet,
   hasSupportedInfo,
   isHardwareConnected,
@@ -521,32 +524,58 @@ export function CustomSensorWindow({
                   </div>
                 </div>
 
-                {/* Large tabular numeric readout */}
-                <div className="flex items-baseline gap-2 border-b border-[#1F2735] pb-1.5">
-                  <input
-                    type="number"
-                    step="any"
-                    value={value ?? ''}
-                    onChange={(e) => onPidInput(sensor.key, e.target.value)}
-                    placeholder={sensor.placeholder}
-                    aria-label={`${sensor.nomeDidatico} (${sensor.unit})`}
-                    className={`w-full bg-transparent font-mono font-semibold focus:outline-none placeholder:text-[#2A3445] ${
-                      isExpanded ? 'text-4xl' : 'text-3xl'
-                    } ${
-                      evaluation.status === 'critico'
-                        ? 'text-rose-400'
-                        : evaluation.status === 'atencao'
-                          ? 'text-amber-300'
-                          : 'text-[#E6EBF2] focus:text-amber-300'
-                    }`}
-                  />
-                  <span className="font-mono text-xs text-[#9AA5B8] shrink-0">
-                    {sensor.unit}
-                  </span>
-                </div>
+                {/* Dedicated visual instrument matched to sensor */}
+                {(sensor.key === 'velocidadeKmh' ||
+                  sensor.key === 'rpm' ||
+                  sensor.key === 'nivelCombustivelPct' ||
+                  sensor.key === 'tempArrefecimentoC' ||
+                  sensor.key === 'tempOleoMotorC' ||
+                  sensor.key === 'tempAdmissaoC' ||
+                  sensor.key === 'tempCatalisadorB1C') ? (
+                  <div className="py-1 flex flex-col items-center gap-2">
+                    <SensorGaugeVisual
+                      sensor={sensor}
+                      value={value}
+                      fuelConfig={fuelConfig}
+                      compact
+                      onChange={(val) => onPidInput(sensor.key, val)}
+                    />
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    <div className="flex items-baseline gap-2 border-b border-[#1F2735] pb-1.5">
+                      <input
+                        type="number"
+                        step="any"
+                        value={value ?? ''}
+                        onChange={(e) => onPidInput(sensor.key, e.target.value)}
+                        placeholder={sensor.placeholder}
+                        aria-label={`${sensor.nomeDidatico} (${sensor.unit})`}
+                        className={`w-full bg-transparent font-mono font-semibold focus:outline-none placeholder:text-[#2A3445] ${
+                          isExpanded ? 'text-4xl' : 'text-3xl'
+                        } ${
+                          evaluation.status === 'critico'
+                            ? 'text-rose-400'
+                            : evaluation.status === 'atencao'
+                              ? 'text-amber-300'
+                              : 'text-[#E6EBF2] focus:text-amber-300'
+                        }`}
+                      />
+                      <span className="font-mono text-xs text-[#9AA5B8] shrink-0">
+                        {sensor.unit}
+                      </span>
+                    </div>
+                    <SensorGaugeVisual
+                      sensor={sensor}
+                      value={value}
+                      fuelConfig={fuelConfig}
+                      compact
+                    />
+                  </div>
+                )}
 
                 {/* Status + didactic hint */}
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1 pt-1 border-t border-[#1F2735]/70">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                     <span className={`font-medium ${evaluation.textClass}`}>
                       {evaluation.glyph} {evaluation.label}

@@ -184,4 +184,4 @@ export interface VinDecodeResult {
   fonte: 'nhtsa+ia' | 'wmi+ia';
 }
 
-export type ActiveTab = 'diagnostico' | 'obd' | 'espectro' | 'historico';
+export type ActiveTab = 'diagnostico' | 'obd' | 'sensores' | 'espectro' | 'historico';

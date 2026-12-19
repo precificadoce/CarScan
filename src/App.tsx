@@ -28,6 +28,7 @@ import {
 import { AcousticStage } from './components/AcousticStage';
 import { VehicleZoneDiagram } from './components/VehicleZoneDiagram';
 import { ObdPanel } from './components/ObdPanel';
+import { SensorsView } from './components/SensorsView';
 import { DiagnosticReportView } from './components/DiagnosticReportView';
 import { HistoryView } from './components/HistoryView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
@@ -58,6 +59,7 @@ export default function App() {
   const [obdDeviceName, setObdDeviceName] = useState('');
   const [obdCodes, setObdCodes] = useState<ObdDtcCode[]>([]);
   const [obdPids, setObdPids] = useState<ObdPidReadings>({});
+  const [obdSupportedPids, setObdSupportedPids] = useState<string[]>([]);
   const [detectedVin, setDetectedVin] = useState<VinDecodeResult | null>(null);
 
   function handleVehicleDetected(patch: Partial<VehicleInfo>, meta?: VinDecodeResult) {
@@ -199,8 +201,9 @@ export default function App() {
             {(
               [
                 { id: 'diagnostico', label: 'Diagnóstico' },
-                { id: 'obd', label: 'Scanner OBD-II' },
-                { id: 'espectro', label: 'Espectro de áudio' },
+                { id: 'obd', label: 'OBD-II' },
+                { id: 'sensores', label: 'Sensores' },
+                { id: 'espectro', label: 'Espectro' },
                 { id: 'historico', label: 'Histórico' },
               ] as Array<{ id: ActiveTab; label: string }>
             ).map((item) => {
@@ -240,6 +243,7 @@ export default function App() {
           [
             { id: 'diagnostico', label: 'Diagnóstico' },
             { id: 'obd', label: 'OBD-II' },
+            { id: 'sensores', label: 'Sensores' },
             { id: 'espectro', label: 'Espectro' },
             { id: 'historico', label: 'Histórico' },
           ] as Array<{ id: ActiveTab; label: string }>
@@ -526,9 +530,12 @@ export default function App() {
                   onCodesChange={setObdCodes}
                   pids={obdPids}
                   onPidsChange={setObdPids}
+                  supportedPids={obdSupportedPids}
+                  onSupportedPidsChange={setObdSupportedPids}
                   vehicle={vehicle}
                   onVehicleDetected={handleVehicleDetected}
                   detectedVin={detectedVin}
+                  onGoToSensors={() => setActiveTab('sensores')}
                 />
 
                 {/* Execute Diagnostic CTA */}
@@ -573,7 +580,7 @@ export default function App() {
                 Scanner OBD-II (ELM327)
               </h2>
               <p className="text-sm text-[#9AA5B8] mt-1">
-                Conecte diretamente o adaptador Bluetooth LE ou USB do seu carro para ler códigos de falha, apagar a luz da injeção e capturar sensores em tempo real.
+                Conecte diretamente o adaptador Bluetooth LE ou USB do seu carro para identificar o veículo, ler códigos de falha e apagar a luz da injeção.
               </p>
             </div>
             <ObdPanel
@@ -588,12 +595,26 @@ export default function App() {
               onCodesChange={setObdCodes}
               pids={obdPids}
               onPidsChange={setObdPids}
+              supportedPids={obdSupportedPids}
+              onSupportedPidsChange={setObdSupportedPids}
               vehicle={vehicle}
               onVehicleDetected={handleVehicleDetected}
               detectedVin={detectedVin}
               onGoToDiagnosis={() => setActiveTab('diagnostico')}
+              onGoToSensors={() => setActiveTab('sensores')}
             />
           </div>
+        ) : activeTab === 'sensores' ? (
+          <SensorsView
+            connection={obdRef.current}
+            connectionMode={obdMode}
+            deviceName={obdDeviceName}
+            pids={obdPids}
+            onPidsChange={setObdPids}
+            supportedPids={obdSupportedPids}
+            onSupportedPidsChange={setObdSupportedPids}
+            onGoToObd={() => setActiveTab('obd')}
+          />
         ) : activeTab === 'espectro' ? (
           <div className="flex flex-col gap-6">
             <div className="border-b border-[#1F2735] pb-4">
