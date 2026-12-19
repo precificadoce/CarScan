@@ -30,13 +30,13 @@ jobs:
           java-version: '21'
 
       - name: Instalar dependências do app
-        run: npm ci || npm install
+        run: npm install --legacy-peer-deps
 
       - name: Compilar frontend web (dist)
         run: npm run build
 
       - name: Instalar Capacitor Android
-        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+        run: npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
 
       - name: Gerar capacitor.config.json
         env:
