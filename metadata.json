@@ -1,0 +1,6 @@
+{
+  "name": "Motriz Diag",
+  "description": "Diagnóstico automotivo acústico e OBD-II com análise de ruídos do motor, leitura de falhas, estimativa de custos e plano de reparo.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
