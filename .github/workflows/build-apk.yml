@@ -117,13 +117,38 @@ jobs:
               if (fs.existsSync(dir)) {
                 fs.copyFileSync(src, `${dir}/ic_launcher.png`);
                 fs.copyFileSync(src, `${dir}/ic_launcher_round.png`);
-                if (fs.existsSync(maskable) && fs.existsSync(`${dir}/ic_launcher_foreground.png`)) {
+                if (fs.existsSync(maskable)) {
                   fs.copyFileSync(maskable, `${dir}/ic_launcher_foreground.png`);
                 }
               }
             }
-            console.log("Ícones CarScan aplicados ao projeto Android.");
+            const anydpi = "android/app/src/main/res/mipmap-anydpi-v26";
+            if (fs.existsSync(anydpi)) {
+              const xml = `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/carscan_icon_bg"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n`;
+              fs.writeFileSync(`${anydpi}/ic_launcher.xml`, xml);
+              fs.writeFileSync(`${anydpi}/ic_launcher_round.xml`, xml);
+            }
+            const valuesDir = "android/app/src/main/res/values";
+            if (fs.existsSync(valuesDir)) {
+              fs.writeFileSync(
+                `${valuesDir}/carscan_colors.xml`,
+                `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="carscan_icon_bg">#0A0D12</color>\n</resources>\n`
+              );
+            }
+            console.log("Ícones CarScan (inclusive adaptativo Android 8+) aplicados.");
           '
+
+      - name: Configurar assinatura fixa (debug.keystore) via GitHub Secret
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p "$HOME/.android"
+            echo "$KEYSTORE_B64" | tr -d '\n\r ' | base64 -d > "$HOME/.android/debug.keystore"
+            echo "Assinatura fixa carregada com sucesso em $HOME/.android/debug.keystore"
+          else
+            echo "::warning::Secret ANDROID_DEBUG_KEYSTORE_BASE64 não configurado — usando assinatura temporária (não permite atualizar por cima)."
+          fi
 
       - name: Sincronizar Capacitor com Android
         run: npx cap sync android
