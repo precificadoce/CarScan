@@ -361,3 +361,153 @@ export const OBD_SENSOR_CATALOG: ObdSensorDefinition[] = [
     quandoAtencao: 'Ajuda a saber se o motor já está na fase quente ou ainda em partida a frio na hora da análise.',
   },
 ];
+
+export type SensorStatusLevel = 'normal' | 'atencao' | 'critico' | 'sem_referencia';
+
+export interface SensorEvaluation {
+  status: SensorStatusLevel;
+  glyph: string;
+  label: string;
+  motivo: string;
+  textClass: string;
+  borderClass: string;
+}
+
+const CRITICAL_THRESHOLDS: Partial<Record<keyof ObdPidReadings, { min?: number; max?: number }>> = {
+  tempArrefecimentoC: { max: 108 },
+  voltagemBateriaV: { min: 11.6, max: 15.2 },
+  tempOleoMotorC: { max: 132 },
+  tempCatalisadorB1C: { max: 920 },
+  stftPct: { min: -20, max: 20 },
+  ltftPct: { min: -20, max: 20 },
+  rpm: { max: 6000 },
+};
+
+export function evaluateSensorStatus(
+  sensor: ObdSensorDefinition,
+  value: number | undefined | null
+): SensorEvaluation {
+  if (value === undefined || value === null || Number.isNaN(value)) {
+    return {
+      status: 'sem_referencia',
+      glyph: '○',
+      label: 'Sem leitura',
+      motivo: 'Conecte o OBD-II ou informe um valor para avaliar.',
+      textClass: 'text-[#6C788C]',
+      borderClass: 'border-[#1F2735]',
+    };
+  }
+
+  const critical = CRITICAL_THRESHOLDS[sensor.key];
+  const isCriticalLow = critical?.min !== undefined && value < critical.min;
+  const isCriticalHigh = critical?.max !== undefined && value > critical.max;
+
+  if (isCriticalLow || isCriticalHigh) {
+    return {
+      status: 'critico',
+      glyph: '▲',
+      label: 'Crítico',
+      motivo: isCriticalHigh
+        ? `Valor muito acima do limite seguro (${sensor.normalRange}). ${sensor.quandoAtencao}`
+        : `Valor muito abaixo do limite seguro (${sensor.normalRange}). ${sensor.quandoAtencao}`,
+      textClass: 'text-rose-400',
+      borderClass: 'border-rose-500/50',
+    };
+  }
+
+  const isLow = sensor.minNormal !== undefined && value < sensor.minNormal;
+  const isHigh = sensor.maxNormal !== undefined && value > sensor.maxNormal;
+
+  if (isLow || isHigh) {
+    return {
+      status: 'atencao',
+      glyph: '▲',
+      label: 'Atenção',
+      motivo: isHigh
+        ? `Acima da faixa esperada (${sensor.normalRange}). ${sensor.quandoAtencao}`
+        : `Abaixo da faixa esperada (${sensor.normalRange}). ${sensor.quandoAtencao}`,
+      textClass: 'text-amber-400',
+      borderClass: 'border-amber-500/50',
+    };
+  }
+
+  if (sensor.minNormal === undefined && sensor.maxNormal === undefined) {
+    return {
+      status: 'sem_referencia',
+      glyph: '●',
+      label: 'Informativo',
+      motivo: `Leitura informativa. Referência: ${sensor.normalRange}.`,
+      textClass: 'text-[#9AA5B8]',
+      borderClass: 'border-[#2E394C]',
+    };
+  }
+
+  return {
+    status: 'normal',
+    glyph: '●',
+    label: 'Normal',
+    motivo: `Dentro da faixa ideal (${sensor.normalRange}).`,
+    textClass: 'text-emerald-400',
+    borderClass: 'border-[#1F2735]',
+  };
+}
+
+export interface SensorWindowPreset {
+  id: string;
+  label: string;
+  keys: Array<keyof ObdPidReadings>;
+}
+
+export const CUSTOM_WINDOW_PRESETS: SensorWindowPreset[] = [
+  {
+    id: 'essenciais',
+    label: 'Essenciais do motor',
+    keys: [
+      'rpm',
+      'tempArrefecimentoC',
+      'voltagemBateriaV',
+      'velocidadeKmh',
+      'cargaMotorPct',
+      'stftPct',
+    ],
+  },
+  {
+    id: 'consumo',
+    label: 'Consumo e mistura',
+    keys: [
+      'stftPct',
+      'ltftPct',
+      'sondaLambdaB1S1V',
+      'sondaLambdaB1S2V',
+      'fluxoMafGs',
+      'nivelCombustivelPct',
+    ],
+  },
+  {
+    id: 'temperatura',
+    label: 'Saúde e temperatura',
+    keys: [
+      'tempArrefecimentoC',
+      'tempOleoMotorC',
+      'tempAdmissaoC',
+      'tempCatalisadorB1C',
+      'voltagemBateriaV',
+    ],
+  },
+  {
+    id: 'compra',
+    label: 'Vistoria (carro usado)',
+    keys: [
+      'odometroKm',
+      'distanciaDesdeLimpezaKm',
+      'distanciaComLuzKm',
+      'tempArrefecimentoC',
+      'voltagemBateriaV',
+      'ltftPct',
+    ],
+  },
+];
+
+export const DEFAULT_CUSTOM_SENSOR_KEYS: Array<keyof ObdPidReadings> =
+  CUSTOM_WINDOW_PRESETS[0].keys;
+
