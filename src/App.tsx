@@ -349,7 +349,7 @@ export default function App() {
               <div className="py-4 px-4 sm:px-6 border-t lg:border-t-0 border-[#1F2735]">
                 <div className="text-[11px] text-[#6C788C]">Leituras de sensores</div>
                 <div className="font-mono text-base font-semibold text-[#E6EBF2] mt-1">
-                  {Object.keys(obdPids).length} / 11 PIDs
+                  {Object.keys(obdPids).length} / 25 sensores
                 </div>
               </div>
             </section>

@@ -55,6 +55,20 @@ export interface ObdPidReadings {
   ltftPct?: number;
   voltagemBateriaV?: number;
   tempAdmissaoC?: number;
+  avancoIgnicaoGraus?: number;
+  nivelCombustivelPct?: number;
+  pressaoCombustivelKpa?: number;
+  pressaoBarometricaKpa?: number;
+  tempCatalisadorB1C?: number;
+  sondaLambdaB1S1V?: number;
+  sondaLambdaB1S2V?: number;
+  tempOleoMotorC?: number;
+  pressaoRailKpa?: number;
+  distanciaComLuzKm?: number;
+  distanciaDesdeLimpezaKm?: number;
+  tempoLigadoSeg?: number;
+  odometroKm?: number;
+  pedalAceleradorPct?: number;
 }
 
 export interface ObdDtcCode {

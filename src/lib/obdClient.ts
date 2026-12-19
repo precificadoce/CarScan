@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { BleClient } from '@capacitor-community/bluetooth-le';
 import type { ObdDtcCode, ObdPidReadings } from '../types/diagnostic';
 import { lookupLocalDtc } from './dtcDictionary';
+import { OBD_SENSOR_CATALOG } from './obdSensorCatalog';
 
 // Known ELM327 BLE GATT services & characteristics
 const BLE_PROFILES = [
@@ -130,12 +131,61 @@ export function parsePidResponse(pidHex: string, raw: string): number | undefine
       return Number((((A - 128) * 100) / 128).toFixed(1));
     case '42': // Control module voltage V
       return bytes.length >= 2 ? Number((((A * 256) + B) / 1000).toFixed(2)) : undefined;
+    case '0A': // Fuel pressure (gauge) kPa
+      return A * 3;
+    case '0E': // Timing advance degrees
+      return Number(((A / 2) - 64).toFixed(1));
+    case '14': // O2 Sensor 1 Voltage
+    case '15': // O2 Sensor 2 Voltage
+      return Number((A / 200).toFixed(2));
+    case '1F': // Run time since engine start (s)
+      return bytes.length >= 2 ? (A * 256) + B : undefined;
+    case '21': // Distance traveled with MIL on (km)
+    case '31': // Distance since codes cleared (km)
+      return bytes.length >= 2 ? (A * 256) + B : undefined;
+    case '23': // Fuel Rail Gauge Pressure (kPa)
+      return bytes.length >= 2 ? ((A * 256) + B) * 10 : undefined;
+    case '2F': // Fuel Tank Level Input (%)
+    case '49': // Accelerator pedal position D (%)
+      return Number(((A * 100) / 255).toFixed(1));
+    case '33': // Barometric pressure (kPa)
+      return A;
+    case '3C': // Catalyst Temperature Bank 1 Sensor 1 (°C)
+      return bytes.length >= 2 ? Math.round((((A * 256) + B) / 10) - 40) : undefined;
+    case '5C': // Engine oil temperature (°C)
+      return A - 40;
     case 'A6': // Odometer (km) - SAE J1979-2 newer vehicles (0.1 km/bit)
       if (bytes.length < 4) return undefined;
       return Math.round(((bytes[0] * 16777216) + (bytes[1] * 65536) + (bytes[2] * 256) + bytes[3]) / 10);
     default:
       return undefined;
   }
+}
+
+/**
+ * Decodes an OBD-II Mode 01 supported-PIDs bitmask (0100, 0120, 0140, 0160, 0180, 01A0).
+ */
+export function parseSupportedPidBitmask(basePidHex: string, raw: string): string[] {
+  const cleaned = cleanObdResponse(raw);
+  if (!cleaned || cleaned.includes('NODATA') || cleaned.includes('ERROR')) return [];
+  const header = `41${basePidHex.toUpperCase()}`;
+  const idx = cleaned.indexOf(header);
+  if (idx === -1) return [];
+  const bytes = hexBytes(cleaned.slice(idx + 4));
+  if (bytes.length < 4) return [];
+
+  const baseNum = parseInt(basePidHex, 16);
+  const supported: string[] = [];
+  for (let byteIdx = 0; byteIdx < 4; byteIdx++) {
+    const byteVal = bytes[byteIdx];
+    for (let bit = 0; bit < 8; bit++) {
+      if ((byteVal & (0x80 >> bit)) !== 0) {
+        const pidNum = baseNum + byteIdx * 8 + bit + 1;
+        supported.push(pidNum.toString(16).toUpperCase().padStart(2, '0'));
+      }
+    }
+  }
+  return supported;
 }
 
 /**
@@ -482,20 +532,37 @@ export class Elm327Connection {
     return cleaned.includes('44') || cleaned.includes('OK');
   }
 
-  async readLivePids(): Promise<ObdPidReadings> {
-    const queries: Array<{ pid: string; key: keyof ObdPidReadings }> = [
-      { pid: '0C', key: 'rpm' },
-      { pid: '0D', key: 'velocidadeKmh' },
-      { pid: '05', key: 'tempArrefecimentoC' },
-      { pid: '04', key: 'cargaMotorPct' },
-      { pid: '11', key: 'borboletaPct' },
-      { pid: '0B', key: 'pressaoMapKpa' },
-      { pid: '10', key: 'fluxoMafGs' },
-      { pid: '06', key: 'stftPct' },
-      { pid: '07', key: 'ltftPct' },
-      { pid: '42', key: 'voltagemBateriaV' },
-      { pid: '0F', key: 'tempAdmissaoC' },
-    ];
+  async readSupportedPids(): Promise<string[]> {
+    const blocks = ['00', '20', '40', '60', '80', 'A0'];
+    const supported = new Set<string>();
+    for (const base of blocks) {
+      const resp = await this.sendCommand(`01${base}`, 2000);
+      const list = parseSupportedPidBitmask(base, resp);
+      for (const pid of list) supported.add(pid);
+      // If the next bitmask marker (e.g. "20" after querying "00") isn't supported, stop probing
+      const nextBlockNum = (parseInt(base, 16) + 0x20).toString(16).toUpperCase().padStart(2, '0');
+      if (base !== 'A0' && !supported.has(nextBlockNum)) break;
+    }
+    return Array.from(supported);
+  }
+
+  async readLivePids(knownSupported?: string[]): Promise<{
+    readings: ObdPidReadings;
+    supportedPids: string[];
+  }> {
+    let supportedList = knownSupported ?? [];
+    if (!knownSupported || knownSupported.length === 0) {
+      try {
+        supportedList = await this.readSupportedPids();
+      } catch {
+        supportedList = [];
+      }
+    }
+
+    const supportedSet = new Set(supportedList.map((p) => p.toUpperCase()));
+    const queries = supportedSet.size > 0
+      ? OBD_SENSOR_CATALOG.filter((s) => supportedSet.has(s.pid))
+      : OBD_SENSOR_CATALOG;
 
     const readings: ObdPidReadings = {};
     for (const q of queries) {
@@ -503,9 +570,10 @@ export class Elm327Connection {
       const val = parsePidResponse(q.pid, resp);
       if (val !== undefined) {
         readings[q.key] = val;
+        supportedSet.add(q.pid);
       }
     }
-    return readings;
+    return { readings, supportedPids: Array.from(supportedSet) };
   }
 
   async readVin(): Promise<string | null> {

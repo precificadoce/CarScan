@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Bluetooth,
   Usb,
@@ -27,6 +27,11 @@ import {
 } from '../lib/obdClient';
 import { getDtcSystemLabel, isValidDtc, lookupLocalDtc } from '../lib/dtcDictionary';
 import { decodeVinLocally, isValidVin } from '../lib/vinDecoder';
+import {
+  OBD_SENSOR_CATALOG,
+  SENSOR_CATEGORY_LABELS,
+  type SensorCategory,
+} from '../lib/obdSensorCatalog';
 import { SEVERITY_META, formatBRL } from '../lib/formatters';
 
 interface ObdPanelProps {
@@ -47,25 +52,7 @@ interface ObdPanelProps {
 
 const OBD_IMAGE = '/src/assets/images/obd_connector_studio_1797639962792.jpg';
 
-const PID_FIELDS: Array<{
-  key: keyof ObdPidReadings;
-  label: string;
-  unit: string;
-  placeholder: string;
-  normalRange: string;
-}> = [
-  { key: 'rpm', label: 'Rotação (RPM)', unit: 'rpm', placeholder: '820', normalRange: '650–950 lenta' },
-  { key: 'tempArrefecimentoC', label: 'Arrefecimento', unit: '°C', placeholder: '90', normalRange: '85–98 °C' },
-  { key: 'voltagemBateriaV', label: 'Bateria / módulo', unit: 'V', placeholder: '13.8', normalRange: '13.4–14.5 V ligado' },
-  { key: 'cargaMotorPct', label: 'Carga do motor', unit: '%', placeholder: '22', normalRange: '15–30% lenta' },
-  { key: 'borboletaPct', label: 'Borboleta (TPS)', unit: '%', placeholder: '12', normalRange: '8–18% lenta' },
-  { key: 'pressaoMapKpa', label: 'Pressão MAP', unit: 'kPa', placeholder: '34', normalRange: '28–42 kPa lenta' },
-  { key: 'fluxoMafGs', label: 'Fluxo de ar (MAF)', unit: 'g/s', placeholder: '2.8', normalRange: '2.0–4.5 g/s lenta' },
-  { key: 'stftPct', label: 'STFT (Banco 1)', unit: '%', placeholder: '1.2', normalRange: '-10% a +10%' },
-  { key: 'ltftPct', label: 'LTFT (Banco 1)', unit: '%', placeholder: '2.5', normalRange: '-10% a +10%' },
-  { key: 'tempAdmissaoC', label: 'Temp. admissão', unit: '°C', placeholder: '32', normalRange: '15–55 °C' },
-  { key: 'velocidadeKmh', label: 'Velocidade', unit: 'km/h', placeholder: '0', normalRange: '0 parado' },
-];
+type SensorFilter = 'todos' | 'disponiveis' | 'lidos' | SensorCategory;
 
 export function ObdPanel({
   connection,
@@ -92,6 +79,39 @@ export function ObdPanel({
   const [lookupResult, setLookupResult] = useState<DtcQuickLookupResult | null>(null);
   const [lookupLoading, setLookupLoading] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+  const [supportedPids, setSupportedPids] = useState<string[]>([]);
+  const [sensorFilter, setSensorFilter] = useState<SensorFilter>('todos');
+  const [sensorQuery, setSensorQuery] = useState('');
+
+  const supportedSet = useMemo(
+    () => new Set(supportedPids.map((p) => p.toUpperCase())),
+    [supportedPids]
+  );
+
+  const filteredSensors = useMemo(() => {
+    const q = sensorQuery.trim().toLowerCase();
+    return OBD_SENSOR_CATALOG.filter((sensor) => {
+      if (sensorFilter === 'disponiveis') {
+        const isAvailable = supportedSet.has(sensor.pid) || pids[sensor.key] !== undefined;
+        if (!isAvailable) return false;
+      } else if (sensorFilter === 'lidos') {
+        if (pids[sensor.key] === undefined) return false;
+      } else if (sensorFilter !== 'todos') {
+        if (sensor.categoria !== sensorFilter) return false;
+      }
+      if (!q) return true;
+      return [
+        sensor.nomeDidatico,
+        sensor.nomeTecnico,
+        sensor.oQueSignifica,
+        sensor.quandoAtencao,
+        sensor.pid,
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [sensorFilter, sensorQuery, supportedSet, pids]);
 
   const isHardwareConnected = connectionMode === 'bluetooth' || connectionMode === 'usb';
   const isNativeApp = isNativeAppPlatform();
@@ -245,19 +265,24 @@ export function ObdPanel({
     setFeedback(null);
     setBusy(true);
     try {
-      const [readCodes, readPids] = await Promise.all([
+      const [readCodes, pidResult] = await Promise.all([
         connection.readAllDtcs(),
-        connection.readLivePids(),
+        connection.readLivePids(supportedPids),
       ]);
       // Merge newly read DTCs with any manually added ones
       const merged = new Map<string, ObdDtcCode>();
       for (const c of codes) merged.set(c.code, c);
       for (const c of readCodes) merged.set(c.code, c);
       onCodesChange(Array.from(merged.values()));
-      onPidsChange({ ...pids, ...readPids });
-      const pidCount = Object.keys(readPids).length;
+      onPidsChange({ ...pids, ...pidResult.readings });
+      setSupportedPids(pidResult.supportedPids);
+      if (pidResult.supportedPids.length > 0) {
+        setSensorFilter('disponiveis');
+      }
+      const pidCount = Object.keys(pidResult.readings).length;
+      const availCount = OBD_SENSOR_CATALOG.filter((s) => pidResult.supportedPids.includes(s.pid)).length;
       setFeedback(
-        `Leitura concluída: ${readCodes.length} código(s) OBD-II e ${pidCount} parâmetro(s) de sensor atualizados.`
+        `Leitura concluída: ${readCodes.length} código(s) OBD-II e ${pidCount} leitura(s) de ${availCount > 0 ? availCount : pidCount} sensor(es) disponível(is) neste carro.`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao ler dados do adaptador OBD-II.');
@@ -718,39 +743,160 @@ export function ObdPanel({
         )}
       </div>
 
-      {/* Live / Manual PID Sensor Grid */}
+      {/* Live / Manual Didactic OBD-II Sensor Explorer */}
       {!compact && (
-        <div className="bg-[#11161F] border border-[#1F2735] p-5 flex flex-col gap-4">
-          <div className="border-b border-[#1F2735] pb-3">
-            <h4 className="font-display text-base font-semibold text-[#E6EBF2]">
-              Sensores em tempo real (PIDs OBD-II)
-            </h4>
-            <p className="text-xs text-[#9AA5B8]">
-              Valores lidos automaticamente pelo adaptador ou digitados a partir do seu scanner para refinar o diagnóstico.
-            </p>
+        <div className="bg-[#11161F] border border-[#1F2735] p-5 flex flex-col gap-5">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#1F2735] pb-4">
+            <div>
+              <h4 className="font-display text-base font-semibold text-[#E6EBF2]">
+                Sensores do veículo (explicados de forma simples)
+              </h4>
+              <p className="text-xs text-[#9AA5B8] mt-1">
+                {supportedPids.length > 0
+                  ? `Esta central informou suporte a ${OBD_SENSOR_CATALOG.filter((s) => supportedSet.has(s.pid)).length} sensor(es) deste catálogo.`
+                  : 'Conecte o OBD-II para detectar automaticamente os sensores do seu carro, ou preencha abaixo os valores que você já leu no scanner.'}
+              </p>
+            </div>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[#6C788C] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={sensorQuery}
+                onChange={(e) => setSensorQuery(e.target.value)}
+                placeholder="Buscar sensor (ex.: água, bateria)..."
+                className="pl-9 pr-3 py-2 min-h-[40px] w-64 bg-[#0A0D12] border border-[#2E394C] text-xs text-[#E6EBF2] placeholder:text-[#6C788C] focus:outline-none focus:border-amber-500"
+              />
+            </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {PID_FIELDS.map((field) => (
-              <div key={field.key} className="border-b border-[#1F2735] pb-3">
-                <div className="flex items-center justify-between gap-2 text-[11px] text-[#9AA5B8]">
-                  <label htmlFor={`pid-${field.key}`}>{field.label}</label>
-                  <span className="font-mono text-[#6C788C]">{field.normalRange}</span>
-                </div>
-                <div className="flex items-baseline gap-2 mt-1.5">
-                  <input
-                    id={`pid-${field.key}`}
-                    type="number"
-                    step="any"
-                    value={pids[field.key] ?? ''}
-                    onChange={(e) => handlePidInput(field.key, e.target.value)}
-                    placeholder={field.placeholder}
-                    className="w-full bg-transparent font-mono text-xl font-semibold text-[#E6EBF2] placeholder:text-[#2E394C] focus:outline-none focus:text-amber-300"
-                  />
-                  <span className="font-mono text-xs text-[#6C788C] shrink-0">{field.unit}</span>
-                </div>
-              </div>
-            ))}
+
+          {/* Interactive Filter Bar */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'todos', label: `Todos (${OBD_SENSOR_CATALOG.length})` },
+                ...(supportedPids.length > 0
+                  ? [
+                      {
+                        id: 'disponiveis',
+                        label: `Disponíveis no carro (${OBD_SENSOR_CATALOG.filter((s) => supportedSet.has(s.pid) || pids[s.key] !== undefined).length})`,
+                      },
+                    ]
+                  : []),
+                {
+                  id: 'lidos',
+                  label: `Com leitura (${Object.keys(pids).length})`,
+                },
+                ...Object.entries(SENSOR_CATEGORY_LABELS).map(([id, label]) => ({
+                  id: id as SensorCategory,
+                  label,
+                })),
+              ] as Array<{ id: SensorFilter; label: string }>
+            ).map((tab) => {
+              const active = sensorFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSensorFilter(tab.id)}
+                  className={`px-3 py-1.5 min-h-[36px] text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'border-amber-500 bg-amber-500/12 text-amber-300'
+                      : 'border-[#1F2735] bg-[#0D1118] text-[#9AA5B8] hover:text-[#E6EBF2] hover:border-[#334055]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
+
+          {filteredSensors.length === 0 ? (
+            <div className="py-8 text-center text-xs text-[#6C788C]">
+              Nenhum sensor encontrado neste filtro. Experimente selecionar “Todos” ou limpar a busca.
+            </div>
+          ) : (
+            <div className="divide-y divide-[#1A222E] border-t border-[#1F2735]">
+              {filteredSensors.map((sensor) => {
+                const value = pids[sensor.key];
+                const hasValue = value !== undefined && value !== null;
+                const isSupportedByEcu = supportedSet.has(sensor.pid);
+                const outOfRange =
+                  hasValue &&
+                  ((sensor.minNormal !== undefined && value < sensor.minNormal) ||
+                    (sensor.maxNormal !== undefined && value > sensor.maxNormal));
+
+                return (
+                  <div
+                    key={sensor.key}
+                    className="py-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start"
+                  >
+                    <div className="lg:col-span-7 flex flex-col gap-1.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#6C788C]">
+                        <span>{SENSOR_CATEGORY_LABELS[sensor.categoria]}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{sensor.nomeTecnico}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono">PID 01{sensor.pid}</span>
+                        {supportedPids.length > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className={isSupportedByEcu ? 'text-emerald-400' : 'text-[#525E72]'}>
+                              {isSupportedByEcu ? 'Disponível neste carro' : 'Não reportado'}
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      <label
+                        htmlFor={`pid-${sensor.key}`}
+                        className="font-display text-base font-semibold text-[#E6EBF2]"
+                      >
+                        {sensor.nomeDidatico}
+                      </label>
+
+                      <p className="text-xs text-[#CBD5E1] leading-relaxed">
+                        <strong className="text-[#E6EBF2]">O que significa:</strong>{' '}
+                        {sensor.oQueSignifica}
+                      </p>
+                      <p className="text-[11px] text-[#9AA5B8] leading-relaxed">
+                        <strong className="text-[#CBD5E1]">Quando ficar atento:</strong>{' '}
+                        {sensor.quandoAtencao}
+                      </p>
+                    </div>
+
+                    <div className="lg:col-span-5 flex flex-col lg:items-end gap-1.5 pt-0.5">
+                      <div className="flex items-baseline gap-2 border-b border-[#2E394C] pb-1 w-full lg:max-w-[210px]">
+                        <input
+                          id={`pid-${sensor.key}`}
+                          type="number"
+                          step="any"
+                          value={value ?? ''}
+                          onChange={(e) => handlePidInput(sensor.key, e.target.value)}
+                          placeholder={sensor.placeholder}
+                          className="w-full bg-transparent font-mono text-2xl font-semibold text-[#E6EBF2] lg:text-right placeholder:text-[#2A3445] focus:outline-none focus:text-amber-300"
+                        />
+                        <span className="font-mono text-xs text-[#9AA5B8] shrink-0">
+                          {sensor.unit}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                        <span className="text-[#6C788C]">Ideal: {sensor.normalRange}</span>
+                        {hasValue && (
+                          <>
+                            <span aria-hidden="true" className="text-[#3B4861]">·</span>
+                            <span className={outOfRange ? 'text-amber-400 font-medium' : 'text-emerald-400 font-medium'}>
+                              {outOfRange ? '▲ Atenção' : '● Normal'}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>
